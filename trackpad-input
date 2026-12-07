@@ -1,20 +1,176 @@
-#!/usr/bin/env bash
-# Input backend for the On-Screen Trackpad plugin.
-set -euo pipefail
+#!/usr/bin/env python3
+"""Input backend for Omaglide: zwlr_virtual_pointer_v1 with ydotool fallback."""
 
-case "${1:-}" in
-  move)
-    # `--` prevents negative relative deltas from being parsed as options.
-    exec ydotool mousemove -- "${2:?missing x}" "${3:?missing y}"
-    ;;
-  click)
-    exec ydotool click "${2:?missing button}"
-    ;;
-  scroll)
-    exec ydotool mousemove --wheel -- 0 "${2:?missing wheel delta}"
-    ;;
-  *)
-    echo "Usage: ${0##*/} {move X Y|click BUTTON|scroll DELTA}" >&2
-    exit 2
-    ;;
-esac
+import os
+import shutil
+import socket
+import struct
+import sys
+import time
+
+BUTTON_MAP = {
+    "0xc0": 0x110,  # BTN_LEFT
+    "0xc1": 0x111,  # BTN_RIGHT
+    "0xc2": 0x112,  # BTN_MIDDLE
+    "left": 0x110,
+    "right": 0x111,
+    "middle": 0x112,
+}
+
+
+def usage() -> None:
+    prog = os.path.basename(sys.argv[0])
+    print(f"Usage: {prog} {{move X Y|click BUTTON|scroll DELTA}}", file=sys.stderr)
+    sys.exit(2)
+
+
+def pack_str(s: str) -> bytes:
+    b = s.encode("utf-8") + b"\x00"
+    return struct.pack("<I", len(b)) + b + b"\x00" * ((-len(b)) & 3)
+
+
+def send_msg(sock: socket.socket, obj_id: int, opcode: int, payload: bytes = b"") -> None:
+    size = 8 + len(payload)
+    sock.sendall(struct.pack("<II", obj_id, (size << 16) | opcode) + payload)
+
+
+def wl_fixed(val: float) -> int:
+    return int(round(val * 256))
+
+
+def recv_until_sync(sock: socket.socket, buf: bytearray, sync_id: int, on_global=None) -> None:
+    while True:
+        while len(buf) >= 8:
+            oid, hdr = struct.unpack("<II", buf[:8])
+            size, op = hdr >> 16, hdr & 0xFFFF
+            if len(buf) < size:
+                break
+            body = bytes(buf[8:size])
+            del buf[:size]
+            if oid == 1 and op == 0:
+                err_oid, code, slen = struct.unpack("<III", body[:12])
+                msg = body[12 : 12 + slen - 1].decode("utf-8", errors="replace")
+                raise RuntimeError(f"wl_display error obj={err_oid} code={code}: {msg}")
+            if oid == 2 and op == 0 and on_global is not None:
+                name, slen = struct.unpack("<II", body[:8])
+                iface = body[8 : 8 + slen - 1].decode("utf-8", errors="replace")
+                off = 8 + ((slen + 3) & ~3)
+                ver = struct.unpack("<I", body[off : off + 4])[0]
+                on_global(name, iface, ver)
+            elif oid == sync_id and op == 0:
+                return
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise RuntimeError("Wayland connection closed")
+        buf.extend(chunk)
+
+
+def wayland_socket_path() -> str | None:
+    disp = os.environ.get("WAYLAND_DISPLAY")
+    if not disp:
+        return None
+    if os.path.isabs(disp):
+        return disp
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return os.path.join(runtime, disp) if runtime else None
+
+
+def run_wlr(cmd: str, args: list[str]) -> bool:
+    sock_path = wayland_socket_path()
+    if not sock_path:
+        return False
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.connect(sock_path)
+    except OSError:
+        sock.close()
+        return False
+
+    try:
+        buf = bytearray()
+        mgr = None
+
+        def on_global(name: int, iface: str, ver: int) -> None:
+            nonlocal mgr
+            if iface == "zwlr_virtual_pointer_manager_v1":
+                mgr = (name, min(ver, 2))
+
+        send_msg(sock, 1, 1, struct.pack("<I", 2))  # wl_display.get_registry -> 2
+        send_msg(sock, 1, 0, struct.pack("<I", 3))  # wl_display.sync -> 3
+        recv_until_sync(sock, buf, 3, on_global)
+
+        if mgr is None:
+            return False
+
+        # Bind manager (4) and create virtual pointer (5) with null seat.
+        send_msg(
+            sock,
+            2,
+            0,
+            struct.pack("<I", mgr[0])
+            + pack_str("zwlr_virtual_pointer_manager_v1")
+            + struct.pack("<II", mgr[1], 4),
+        )
+        send_msg(sock, 4, 0, struct.pack("<II", 0, 5))
+
+        t = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        if cmd == "move":
+            dx, dy = int(args[0]), int(args[1])
+            send_msg(sock, 5, 0, struct.pack("<Iii", t, wl_fixed(dx), wl_fixed(dy)))
+            send_msg(sock, 5, 4)  # frame
+        elif cmd == "click":
+            raw = args[0].lower()
+            btn = BUTTON_MAP.get(raw)
+            if btn is None:
+                btn = int(raw, 0)
+            send_msg(sock, 5, 2, struct.pack("<III", t, btn, 1))  # press
+            send_msg(sock, 5, 4)  # frame
+            send_msg(sock, 5, 2, struct.pack("<III", t + 1, btn, 0))  # release
+            send_msg(sock, 5, 4)  # frame
+        elif cmd == "scroll":
+            delta = int(args[0])
+            if delta != 0:
+                val = wl_fixed(-delta * 15.0)
+                send_msg(sock, 5, 5, struct.pack("<I", 0))  # axis_source: wheel
+                send_msg(sock, 5, 7, struct.pack("<IIii", t, 0, val, -delta))  # axis_discrete
+                send_msg(sock, 5, 4)  # frame
+
+        send_msg(sock, 5, 8)  # destroy virtual pointer
+        send_msg(sock, 4, 1)  # destroy manager
+        send_msg(sock, 1, 0, struct.pack("<I", 6))  # wl_display.sync -> 6
+        recv_until_sync(sock, buf, 6)
+        return True
+    finally:
+        sock.close()
+
+
+def run_ydotool(cmd: str, args: list[str]) -> None:
+    if not shutil.which("ydotool"):
+        print("Omaglide: neither zwlr_virtual_pointer_v1 nor ydotool is available.", file=sys.stderr)
+        sys.exit(1)
+    if cmd == "move":
+        os.execvp("ydotool", ["ydotool", "mousemove", "--", args[0], args[1]])
+    elif cmd == "click":
+        os.execvp("ydotool", ["ydotool", "click", args[0]])
+    elif cmd == "scroll":
+        os.execvp("ydotool", ["ydotool", "mousemove", "--wheel", "--", "0", args[0]])
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        usage()
+    cmd = sys.argv[1]
+    args = sys.argv[2:]
+    expected = {"move": 2, "click": 1, "scroll": 1}.get(cmd)
+    if expected is None or len(args) != expected:
+        usage()
+
+    if os.environ.get("OMAGLIDE_BACKEND") != "ydotool":
+        if run_wlr(cmd, args):
+            return
+    run_ydotool(cmd, args)
+
+
+if __name__ == "__main__":
+    main()

@@ -7,7 +7,7 @@
   "license": "MIT",
   "homepage": "https://github.com/frostmute/omarchy-omaglide",
   "repository": "https://github.com/frostmute/omarchy-omaglide",
-  "description": "Omaglide: a touch-first relative pointer pad for Omarchy tablets, powered by ydotool.",
+  "description": "Omaglide: a touch-first relative pointer pad for Omarchy tablets.",
   "kinds": ["panel", "bar-widget"],
   "keepLoaded": true,
   "entryPoints": {

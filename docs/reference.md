@@ -1,6 +1,6 @@
 # Omaglide Reference
 
-Complete technical specification of Omaglide's plugin manifest, QML components, input parameters, and shell backend.
+Complete technical specification of Omaglide's plugin manifest, QML components, input parameters, and virtual pointer backend.
 
 ## Plugin Manifest (`manifest.json`)
 
@@ -31,7 +31,7 @@ Complete technical specification of Omaglide's plugin manifest, QML components, 
 - **Header (`dragBar`):** `Style.space(38)` height; draggable via `DragHandler` (`windowDragHandler`), double-tap/double-click resets position.
 - **Action row (`buttonRow`):** `Style.space(56)` height with 3 equal-width buttons:
 
-| Label | `ydotool` Code | Behavior |
+| Label | Button Code | Behavior |
 |---|---|---|
 | `Left click` | `0xC0` | Calls `root.click("0xC0")` |
 | `Right click` | `0xC1` | Calls `root.click("0xC1")` |
@@ -63,17 +63,26 @@ Complete technical specification of Omaglide's plugin manifest, QML components, 
 
 ## Backend CLI (`trackpad-input`)
 
-`trackpad-input` is an executable Bash script (`set -euo pipefail`) resolved relative to `Panel.qml` via `Qt.resolvedUrl("trackpad-input")`.
+`trackpad-input` is an executable Python 3 standard-library script resolved relative to `Panel.qml` via `Qt.resolvedUrl("trackpad-input")`.
 
-| Subcommand | Arguments | Underlying `ydotool` Command |
-|---|---|---|
-| `move` | `X Y` (integers) | `exec ydotool mousemove -- "$2" "$3"` |
-| `click` | `BUTTON` (e.g. `0xC0`, `0xC1`) | `exec ydotool click "$2"` |
-| `scroll` | `DELTA` (integer) | `exec ydotool mousemove --wheel -- 0 "$2"` |
+### Backend selection
 
-Missing arguments fail with Bash parameter expansion (`:?missing ...`). Any other subcommand prints `Usage: trackpad-input {move X Y|click BUTTON|scroll DELTA}` to stderr and exits `2`.
+1. Unless `OMAGLIDE_BACKEND=ydotool` is set, connects to `$WAYLAND_DISPLAY` (or `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`), binds `zwlr_virtual_pointer_manager_v1` (up to v2), and emits events over `zwlr_virtual_pointer_v1` followed by a `wl_display.sync` roundtrip.
+2. If `OMAGLIDE_BACKEND=ydotool` is set, or if `zwlr_virtual_pointer_manager_v1` is unavailable, falls back to `ydotool` via `os.execvp`.
 
-## Setup Script (`setup.sh`)
+### Subcommands
+
+| Subcommand | Arguments | `zwlr_virtual_pointer_v1` Action | `ydotool` Fallback Command |
+|---|---|---|---|
+| `move` | `X Y` (integers) | `motion(t, wl_fixed(X), wl_fixed(Y))` + `frame` | `ydotool mousemove -- X Y` |
+| `click` | `BUTTON` (`0xC0`/`0xC1`/`0xC2`, `left`/`right`/`middle`, or evdev int) | `button` press (`1`) + `frame` + release (`0`) + `frame` (`0x110`/`0x111`/`0x112`) | `ydotool click BUTTON` |
+| `scroll` | `DELTA` (integer) | `axis_source(0)` + `axis_discrete(t, 0, wl_fixed(-DELTA * 15.0), -DELTA)` + `frame` (when `DELTA != 0`) | `ydotool mousemove --wheel -- 0 DELTA` |
+
+Exit codes: `0` on success, `1` when neither `zwlr_virtual_pointer_v1` nor `ydotool` is available, `2` on invalid subcommand or argument count (`Usage: trackpad-input {move X Y|click BUTTON|scroll DELTA}`).
+
+## Optional Fallback Setup Script (`setup.sh`)
+
+Only needed on compositors without `zwlr_virtual_pointer_manager_v1`:
 
 1. Installs `ydotool` via `omarchy pkg add ydotool` if `ydotool` is not on `PATH`.
 2. Adds `$USER` to the `input` group (`sudo usermod -aG input "$USER"`).
