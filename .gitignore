@@ -1,1 +1,8 @@
 *.bak.*
+__pycache__/
+*.py[cod]
+*.qmlc
+*.jsc
+.gbrain-source
+.gbrain-owner.json
+.gstack/
