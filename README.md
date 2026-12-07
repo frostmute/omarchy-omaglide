@@ -113,6 +113,15 @@ omarchy plugin remove io.github.frostmute.onscreen-trackpad
 
 ---
 
+## Documentation
+
+- [Getting Started](docs/tutorial-getting-started.md) — Install, set up `ydotool`, and test gestures in three steps.
+- [Configure & Troubleshoot](docs/howto-setup-and-troubleshoot.md) — Hyprland keybindings, `trackpad-input` checks, and common fixes.
+- [Reference](docs/reference.md) — Manifest fields, `Panel.qml` thresholds/APIs, `trackpad-input` CLI, and `setup.sh`.
+- [Input & Gesture Architecture](docs/explanation-input-architecture.md) — Why Omaglide separates touch/mouse paths and batches deltas every 16 ms.
+
+---
+
 ## License
 
 MIT
