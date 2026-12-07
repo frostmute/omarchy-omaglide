@@ -65,17 +65,9 @@ omarchy plugin add https://github.com/frostmute/omarchy-omaglide.git --enable
 
 ---
 
-## Pointer Backend (Zero Setup on Hyprland)
+## Pointer Backend
 
-Omaglide works out of the box on Omarchy / Hyprland with **no extra packages, services, or group changes**: [trackpad-input](trackpad-input) uses Wayland's native `zwlr_virtual_pointer_v1` protocol via Python's standard library.
-
-For non-wlroots compositors without `zwlr_virtual_pointer_manager_v1` (or when `OMAGLIDE_BACKEND=ydotool` is set), Omaglide falls back to `ydotool`. If needed, run the bundled fallback setup script:
-
-```sh
-~/.config/omarchy/plugins/io.github.frostmute.onscreen-trackpad/setup.sh
-```
-
-The script installs `ydotool`, adds your user to the `input` group, and enables `ydotool.service` (log out and back in afterward for group membership to take effect).
+Omaglide works out of the box on Omarchy / Hyprland with **no extra packages, background services, or group changes**: [trackpad-input](trackpad-input) uses Wayland's native `zwlr_virtual_pointer_v1` protocol via Python's standard library.
 
 ---
 
@@ -99,21 +91,19 @@ The script installs `ydotool`, adds your user to the `input` group, and enables 
 omarchy plugin remove io.github.frostmute.onscreen-trackpad
 ```
 
-*Note: Removing the plugin does not remove `ydotool` or revoke the `input` group, as they may be shared with other tools.*
-
 ---
 
 ## Security
 
-Omaglide injects synthetic pointer events via Wayland's `zwlr_virtual_pointer_v1` protocol (or `/dev/uinput` when using the `ydotool` fallback). Ensure only trusted scripts and services have access to your compositor session and virtual input devices.
+Omaglide injects synthetic pointer events into your compositor session via Wayland's `zwlr_virtual_pointer_v1` protocol. Ensure only trusted scripts and services have access to your compositor session.
 
 ---
 
 ## Documentation
 
 - [Getting Started](docs/tutorial-getting-started.md) — Install and test Omaglide gestures in two steps.
-- [Configure & Troubleshoot](docs/howto-setup-and-troubleshoot.md) — Hyprland keybindings, `trackpad-input` checks, and `ydotool` fallback.
-- [Reference](docs/reference.md) — Manifest fields, `Panel.qml` thresholds/APIs, `trackpad-input` CLI, and `setup.sh`.
+- [Configure & Troubleshoot](docs/howto-setup-and-troubleshoot.md) — Hyprland keybindings, `trackpad-input` checks, and troubleshooting.
+- [Reference](docs/reference.md) — Manifest fields, `Panel.qml` thresholds/APIs, and `trackpad-input` CLI.
 - [Input & Gesture Architecture](docs/explanation-input-architecture.md) — Why Omaglide separates touch/mouse paths, batches deltas every 16 ms, and uses `zwlr_virtual_pointer_v1`.
 
 ---

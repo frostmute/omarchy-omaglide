@@ -33,14 +33,6 @@ The floating trackpad opens in the bottom-right corner. Try these gestures right
 - **Scroll:** Drag two fingers vertically.
 - **Reposition:** Drag the top header bar; double-tap the header bar to snap back to the bottom-right corner.
 
-## Optional: `ydotool` fallback for non-wlroots compositors
-
-If your compositor does not advertise `zwlr_virtual_pointer_manager_v1`, run the bundled setup script and log out and back in:
-
-```sh
-~/.config/omarchy/plugins/io.github.frostmute.onscreen-trackpad/setup.sh
-```
-
 ## What you built
 
 You now have a working Wayland virtual trackpad with zero-dependency pointer injection that persists its dragged position during your session and stays clamped on screen across rotation or resolution changes.

@@ -63,30 +63,17 @@ Complete technical specification of Omaglide's plugin manifest, QML components, 
 
 ## Backend CLI (`trackpad-input`)
 
-`trackpad-input` is an executable Python 3 standard-library script resolved relative to `Panel.qml` via `Qt.resolvedUrl("trackpad-input")`.
-
-### Backend selection
-
-1. Unless `OMAGLIDE_BACKEND=ydotool` is set, connects to `$WAYLAND_DISPLAY` (or `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`), binds `zwlr_virtual_pointer_manager_v1` (up to v2), and emits events over `zwlr_virtual_pointer_v1` followed by a `wl_display.sync` roundtrip.
-2. If `OMAGLIDE_BACKEND=ydotool` is set, or if `zwlr_virtual_pointer_manager_v1` is unavailable, falls back to `ydotool` via `os.execvp`.
+`trackpad-input` is an executable Python 3 standard-library script resolved relative to `Panel.qml` via `Qt.resolvedUrl("trackpad-input")`. It connects to `$WAYLAND_DISPLAY` (or `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`), binds `zwlr_virtual_pointer_manager_v1` (up to v2), emits events over `zwlr_virtual_pointer_v1`, and completes a `wl_display.sync` roundtrip.
 
 ### Subcommands
 
-| Subcommand | Arguments | `zwlr_virtual_pointer_v1` Action | `ydotool` Fallback Command |
-|---|---|---|---|
-| `move` | `X Y` (integers) | `motion(t, wl_fixed(X), wl_fixed(Y))` + `frame` | `ydotool mousemove -- X Y` |
-| `click` | `BUTTON` (`0xC0`/`0xC1`/`0xC2`, `left`/`right`/`middle`, or evdev int) | `button` press (`1`) + `frame` + release (`0`) + `frame` (`0x110`/`0x111`/`0x112`) | `ydotool click BUTTON` |
-| `scroll` | `DELTA` (integer) | `axis_source(0)` + `axis_discrete(t, 0, wl_fixed(-DELTA * 15.0), -DELTA)` + `frame` (when `DELTA != 0`) | `ydotool mousemove --wheel -- 0 DELTA` |
+| Subcommand | Arguments | `zwlr_virtual_pointer_v1` Action |
+|---|---|---|
+| `move` | `X Y` (integers) | `motion(t, wl_fixed(X), wl_fixed(Y))` + `frame` |
+| `click` | `BUTTON` (`0xC0`/`0xC1`/`0xC2`, `left`/`right`/`middle`, or evdev int) | `button` press (`1`) + `frame` + release (`0`) + `frame` (`0x110`/`0x111`/`0x112`) |
+| `scroll` | `DELTA` (integer) | `axis_source(0)` + `axis_discrete(t, 0, wl_fixed(-DELTA * 15.0), -DELTA)` + `frame` (when `DELTA != 0`) |
 
-Exit codes: `0` on success, `1` when neither `zwlr_virtual_pointer_v1` nor `ydotool` is available, `2` on invalid subcommand or argument count (`Usage: trackpad-input {move X Y|click BUTTON|scroll DELTA}`).
-
-## Optional Fallback Setup Script (`setup.sh`)
-
-Only needed on compositors without `zwlr_virtual_pointer_manager_v1`:
-
-1. Installs `ydotool` via `omarchy pkg add ydotool` if `ydotool` is not on `PATH`.
-2. Adds `$USER` to the `input` group (`sudo usermod -aG input "$USER"`).
-3. Enables `ydotool.service` (`systemctl --user enable ydotool.service`).
+Exit codes: `0` on success, `1` when `zwlr_virtual_pointer_manager_v1` is unavailable, `2` on invalid subcommand or argument count (`Usage: trackpad-input {move X Y|click BUTTON|scroll DELTA}`).
 
 ## Related
 

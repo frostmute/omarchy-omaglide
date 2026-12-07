@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Input backend for Omaglide: zwlr_virtual_pointer_v1 with ydotool fallback."""
+"""Input backend for Omaglide over Wayland zwlr_virtual_pointer_v1."""
 
 import os
-import shutil
 import socket
 import struct
 import sys
@@ -145,18 +144,6 @@ def run_wlr(cmd: str, args: list[str]) -> bool:
         sock.close()
 
 
-def run_ydotool(cmd: str, args: list[str]) -> None:
-    if not shutil.which("ydotool"):
-        print("Omaglide: neither zwlr_virtual_pointer_v1 nor ydotool is available.", file=sys.stderr)
-        sys.exit(1)
-    if cmd == "move":
-        os.execvp("ydotool", ["ydotool", "mousemove", "--", args[0], args[1]])
-    elif cmd == "click":
-        os.execvp("ydotool", ["ydotool", "click", args[0]])
-    elif cmd == "scroll":
-        os.execvp("ydotool", ["ydotool", "mousemove", "--wheel", "--", "0", args[0]])
-
-
 def main() -> None:
     if len(sys.argv) < 2:
         usage()
@@ -166,10 +153,12 @@ def main() -> None:
     if expected is None or len(args) != expected:
         usage()
 
-    if os.environ.get("OMAGLIDE_BACKEND") != "ydotool":
-        if run_wlr(cmd, args):
-            return
-    run_ydotool(cmd, args)
+    if not run_wlr(cmd, args):
+        print(
+            "Omaglide: zwlr_virtual_pointer_manager_v1 is unavailable on this Wayland display.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
 # Input & Gesture Architecture
 
-Why Omaglide splits gesture recognition (`Panel.qml`), `16` ms delta batching, and a zero-dependency Wayland wire helper (`trackpad-input`) with `ydotool` fallback.
+Why Omaglide splits gesture recognition (`Panel.qml`), `16` ms delta batching, and a zero-dependency Wayland wire helper (`trackpad-input`).
 
 ## The problem
 
 A touch-first virtual trackpad on Wayland has four competing constraints:
 
 1. **Compositor isolation:** A Quickshell `PanelWindow` cannot directly warp or click the global Wayland pointer for other windows.
-2. **Vanilla Omarchy compatibility:** Vanilla Omarchy ships Python 3 and Hyprland, but does not ship `ydotool` or grant users `/dev/uinput` (`input` group) access by default.
+2. **Vanilla Omarchy compatibility:** Vanilla Omarchy ships Python 3 and Hyprland, without external pointer tools or `/dev/uinput` (`input` group) permissions by default.
 3. **Process-spawn overhead:** Touchscreens emit move events faster than a helper process can be spawned per event.
 4. **Synthesized mouse events:** Wayland/Qt compositors often mirror touch events as synthesized mouse events, which causes double-clicks or broken two-finger taps if both touch handlers and `MouseArea` react to the same finger.
 
@@ -18,9 +18,7 @@ Touch / Stylus ──▶ TapHandler / DragHandler (TouchScreen | Stylus) ─┐
                                                                       ├──▶ pendingX/Y/Wheel
 Mouse          ──▶ MouseArea (Qt.MouseEventNotSynthesized only) ──────┘         │
                                                                                 ▼ (16 ms Timer, if idle)
-                                                                       trackpad-input
-                                                                         ├── Wayland zwlr_virtual_pointer_v1 (default)
-                                                                         └── ydotool fallback (non-wlroots / OMAGLIDE_BACKEND=ydotool)
+                                                                       trackpad-input ──▶ zwlr_virtual_pointer_v1
 ```
 
 ### 1. Separating touch and mouse paths
@@ -35,13 +33,13 @@ Qt Quick's `DragHandler` only becomes `active` once finger movement crosses the 
 
 Rather than spawning `trackpad-input` on every `onTranslationChanged` or `onPositionChanged`, `Panel.qml` accumulates `pendingX`, `pendingY`, and `pendingWheel` and flushes them on a `16` ms `Timer` only when `moveProcess` / `scrollProcess` is idle.
 
-### 4. Zero-dependency `zwlr_virtual_pointer_v1` with `ydotool` fallback
+### 4. Zero-dependency `zwlr_virtual_pointer_v1`
 
-`trackpad-input` speaks the Wayland wire protocol directly over `$WAYLAND_DISPLAY` using Python's standard library (`socket`, `struct`), binding `zwlr_virtual_pointer_manager_v1` on Hyprland/wlroots compositors without external packages, `/dev/uinput` permissions, or a background daemon. It sends `axis_source` + `axis_discrete` + `frame` for scroll events (matching `ydotool`'s scroll sign) and finishes with `wl_display.sync` so the compositor processes the virtual pointer before the socket closes. If `zwlr_virtual_pointer_manager_v1` is absent (or `OMAGLIDE_BACKEND=ydotool` is set), it falls back to `ydotool`.
+`trackpad-input` speaks the Wayland wire protocol directly over `$WAYLAND_DISPLAY` using Python's standard library (`socket`, `struct`), binding `zwlr_virtual_pointer_manager_v1` on Hyprland/wlroots compositors without external packages, `/dev/uinput` permissions, or a background daemon. It sends `axis_source` + `axis_discrete` + `frame` for scroll events and finishes with `wl_display.sync` so the compositor processes the virtual pointer before the socket closes.
 
 ## Trade-offs
 
-- **`zwlr_virtual_pointer_v1` default vs. `ydotool` only:** Eliminates `ydotool`, `input` group setup, and logout/reboot for Omarchy/Hyprland users while keeping `ydotool` available as a fallback for non-wlroots compositors.
+- **`zwlr_virtual_pointer_v1` only vs. `ydotool` fallback:** Targets Hyprland and wlroots compositors with zero setup or privilege escalation, trading compatibility with non-wlroots compositors that lack `zwlr_virtual_pointer_manager_v1`.
 - **Short-lived `Process` spawns vs. a persistent daemon:** Spawning `trackpad-input` per `16` ms batch keeps the backend stateless with zero daemon lifecycle management, at a small per-batch process spawn cost.
 - **Session-only position persistence:** Setting `keepLoaded: true` in `manifest.json` preserves `userMoved` and `card` coordinates across open/close toggles during a session without writing a config file to disk.
 
